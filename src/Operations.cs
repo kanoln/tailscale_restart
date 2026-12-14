@@ -8,6 +8,8 @@ sealed class Operations(Settings settings, bool demo)
     private DateTime lastManagement = DateTime.MinValue;
     private int logDay;
     public volatile string Health = demo ? "演示模式" : "等待首次检查";
+    public volatile string DeviceName = settings.DeviceName;
+    public bool MonitorOnly { get; init; }
 
     // Callers hold Gate across each operation, including the final restart decision.
     public void MarkManaged() => lastManagement = DateTime.UtcNow;

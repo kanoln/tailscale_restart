@@ -59,6 +59,21 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
             SetStatus("等待外网恢复");
             return;
         }
+        if (operations.MonitorOnly)
+        {
+            pending = false;
+            SetStatus(link switch
+            {
+                Link.Unknown => "外网可用，暂未探通其他设备",
+                Link.ServiceStopped => "服务已停止",
+                Link.Unresponsive => "客户端无响应",
+                Link.LoginRequired => "需要登录或设备授权",
+                Link.Disconnected => "客户端已断开",
+                Link.Starting => "客户端正在启动",
+                _ => "无法识别客户端状态"
+            });
+            return;
+        }
         if (offline)
         {
             stableSince ??= DateTime.UtcNow;

@@ -3,11 +3,13 @@ using System.Security.Cryptography;
 using System.Text;
 
 var demo = args is ["--demo"];
+var monitor = args is ["--monitor"];
 var root = AppContext.BaseDirectory;
-var demoSource = Directory.Exists("src/wwwroot") ? Path.GetFullPath("src") : Directory.GetCurrentDirectory();
-var config = demo
-    ? Settings.Load(Path.Combine(demoSource, "..", "config.example.json"))
-    : Settings.Load(Path.Combine(root, "config.json"));
+var source = File.Exists("src/Reconnect.csproj") ? Path.GetFullPath("src") : Directory.GetCurrentDirectory();
+var configPath = demo || monitor
+    ? Path.GetFullPath(Path.Combine(source, "..", demo ? "config.example.json" : "config.json"))
+    : Path.Combine(root, "config.json");
+var config = Settings.Load(configPath);
 if (args is ["--check"]) return 0;
 if (args is ["--desktop", var id])
 {
@@ -27,16 +29,16 @@ if (demo)
                    new("todesk", "ToDesk", true, "service", "", "")]
     };
 }
-var key = demo ? "" : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
+var key = demo ? "" : monitor ? Settings.MonitorKey() : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
 if (!demo && key.Length < 32) throw new InvalidDataException("缺少本机访问密钥");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
-    ContentRootPath = demo ? demoSource : root,
+    ContentRootPath = demo || monitor ? source : root,
     Args = []
 });
 builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, config.Port));
 builder.Services.AddWindowsService(options => options.ServiceName = "Reconnect");
-var ops = new Operations(config, demo);
+var ops = new Operations(config, demo) { MonitorOnly = monitor };
 if (!demo)
 {
     builder.Services.AddSingleton(config);
@@ -78,12 +80,35 @@ string TargetState(Target target)
 }
 api.MapGet("/status", () => new
 {
-    demo, config.DeviceName, config.Devices, health = ops.Health,
+    demo, monitor, deviceName = ops.DeviceName, config.Devices, health = ops.Health,
+    refreshSeconds = config.Tailscale.CheckIntervalSeconds,
     targets = config.Targets.Select(t => new { t.Id, t.Name, t.Mode, state = TargetState(t) })
+});
+
+api.MapPut("/device-name", async (RenameDevice value) =>
+{
+    var name = value.DeviceName?.Trim();
+    if (string.IsNullOrEmpty(name) || name.Length > 64 || name.Any(char.IsControl))
+        return Results.BadRequest(new { message = "请输入 1 到 64 个字符的单行名称" });
+    if (!await ops.Gate.WaitAsync(0)) return Results.Conflict(new { message = "正在执行其他操作，请稍后重试" });
+    try
+    {
+        if (!demo) Settings.SaveName(configPath, name);
+        ops.DeviceName = name;
+        ops.MarkManaged();
+        return Results.Ok(new { deviceName = name });
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+    {
+        ops.Log("保存名称失败 " + ex.GetType().Name);
+        return Results.Json(new { message = "保存失败，请检查本机配置文件和写入权限" }, statusCode: 500);
+    }
+    finally { ops.Gate.Release(); }
 });
 
 api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest request) =>
 {
+    if (monitor) return Results.Json(new { message = "监控测试期间已关闭重启" }, statusCode: 403);
     var target = config.Targets.SingleOrDefault(t => t.Id == targetId);
     if (target == null) return Results.NotFound();
     if (request.Headers["X-Reconnect-Action"] != "confirm") return Results.BadRequest();
@@ -115,3 +140,5 @@ api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest r
 });
 await app.RunAsync();
 return 0;
+
+record RenameDevice(string? DeviceName);

@@ -1,5 +1,8 @@
 ﻿#Requires -RunAsAdministrator
-param([string]$DesktopUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name)
+param(
+    [string]$DesktopUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name,
+    [switch]$UseConfigDeviceName
+)
 $ErrorActionPreference = 'Stop'
 $destination = Join-Path $env:ProgramFiles 'Reconnect'
 $publish = Join-Path $PSScriptRoot '.local\publish'
@@ -17,7 +20,14 @@ foreach ($target in $settings.targets) {
 }
 dotnet publish (Join-Path $PSScriptRoot 'src') -c Release -o $publish
 if ($LASTEXITCODE) { throw '发布失败' }
-Copy-Item -LiteralPath $source -Destination (Join-Path $publish 'config.json')
+$installedConfig = Join-Path $destination 'config.json'
+$publishedConfig = Join-Path $publish 'config.json'
+if (!$UseConfigDeviceName -and (Test-Path -LiteralPath $installedConfig)) {
+    $settings.deviceName = (Get-Content -Raw -Encoding UTF8 -LiteralPath $installedConfig | ConvertFrom-Json).deviceName
+    $settings | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $publishedConfig -Encoding UTF8
+} else {
+    Copy-Item -LiteralPath $source -Destination $publishedConfig
+}
 & (Join-Path $publish 'Reconnect.exe') --check
 if ($LASTEXITCODE) { throw '配置验证失败' }
 $existing = Get-CimInstance Win32_Service -Filter "Name='Reconnect'"

@@ -2,13 +2,17 @@ const byId = id => document.getElementById(id);
 let key = sessionStorage.getItem('access') || '';
 let busy = false;
 let pending = null;
+let refreshTimer;
+let monitorInterval;
 
-async function request(path, post = false) {
+async function request(path, method = 'GET', body) {
+  const headers = { Authorization: 'Bearer ' + key };
+  if (method === 'POST') headers['X-Reconnect-Action'] = 'confirm';
+  if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, {
-    method: post ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + key, 'X-Reconnect-Action': 'confirm' },
+    method, headers, body: JSON.stringify(body),
     redirect: 'error',
-    signal: AbortSignal.timeout(post ? 125000 : 10000)
+    signal: AbortSignal.timeout(method === 'POST' ? 125000 : 10000)
   });
   if (response.status === 401) {
     const attempted = Boolean(key);
@@ -21,6 +25,9 @@ async function request(path, post = false) {
 }
 
 function logout() {
+  clearTimeout(refreshTimer);
+  monitorInterval = null;
+  byId('editor').close();
   key = '';
   sessionStorage.removeItem('access');
   byId('login').hidden = false;
@@ -38,7 +45,7 @@ function render(data) {
   byId('login').hidden = true;
   byId('panel').hidden = false;
   byId('logout').hidden = data.demo;
-  byId('mode').textContent = data.demo ? '本地演示 · 模拟操作' : '设备管理';
+  byId('mode').textContent = data.demo ? '本地演示 · 模拟操作' : data.monitor ? '监控测试' : '设备管理';
   const devices = byId('devices');
   devices.replaceChildren(new Option(data.deviceName, ''));
   for (const device of data.devices) devices.add(new Option(device.name, device.url));
@@ -63,6 +70,7 @@ function render(data) {
       + ' · ' + (target.mode === 'service' ? '系统服务' : '桌面程序');
     const action = target.state === 'stopped' ? '启动' : '重启';
     const button = row.querySelector('button');
+    button.hidden = data.monitor;
     button.textContent = action;
     button.onclick = () => {
       pending = target;
@@ -77,7 +85,20 @@ function render(data) {
   }
 }
 
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  if (!monitorInterval) return;
+  refreshTimer = setTimeout(() => {
+    if (document.hidden || busy || document.querySelector('dialog[open]')) {
+      scheduleRefresh();
+    } else {
+      refresh();
+    }
+  }, monitorInterval * 1000);
+}
+
 async function refresh(message = '') {
+  clearTimeout(refreshTimer);
   setBusy(true);
   byId('retry').hidden = true;
   try {
@@ -85,14 +106,52 @@ async function refresh(message = '') {
     if (key && !data.demo) sessionStorage.setItem('access', key);
     byId('key').value = '';
     render(data);
+    monitorInterval = data.monitor ? data.refreshSeconds : null;
     byId('message').textContent = message;
   } catch (error) {
     byId('panel').hidden = true;
     byId('message').textContent = byId('login').hidden ?
       (message + ' 设备暂时不可达，请稍后刷新。') : error.message;
     byId('retry').hidden = !byId('login').hidden;
-  } finally { setBusy(false); }
+  } finally {
+    setBusy(false);
+    scheduleRefresh();
+  }
 }
+
+byId('rename').onclick = () => {
+  byId('rename-error').textContent = '';
+  byId('device-name').value = byId('devices').options[0].text;
+  byId('editor').showModal();
+  byId('device-name').select();
+};
+byId('cancel-rename').onclick = () => byId('editor').close();
+byId('editor').oncancel = event => {
+  if (busy) event.preventDefault();
+};
+byId('rename-form').onsubmit = async event => {
+  event.preventDefault();
+  const deviceName = byId('device-name').value.trim();
+  if (!deviceName) {
+    byId('rename-error').textContent = '名称不能为空';
+    return;
+  }
+  if (busy) return;
+  setBusy(true);
+  byId('save-name').disabled = byId('cancel-rename').disabled = true;
+  try {
+    const result = await request('/api/device-name', 'PUT', { deviceName });
+    byId('devices').options[0].text = result.deviceName;
+    byId('editor').close();
+    byId('message').textContent = '已更新设备名称';
+  } catch (error) {
+    const label = byId('editor').open ? 'rename-error' : 'message';
+    byId(label).textContent = error instanceof TypeError ? '连接中断，请刷新核对名称' : error.message;
+  } finally {
+    setBusy(false);
+    byId('save-name').disabled = byId('cancel-rename').disabled = false;
+  }
+};
 
 byId('confirm').onclose = async () => {
   if (busy || byId('confirm').returnValue !== 'ok') return;
@@ -100,7 +159,7 @@ byId('confirm').onclose = async () => {
   byId('message').textContent = '正在操作 ' + pending.name + '…';
   let result;
   try {
-    result = (await request('/api/targets/' + encodeURIComponent(pending.id) + '/restart', true)).message;
+    result = (await request('/api/targets/' + encodeURIComponent(pending.id) + '/restart', 'POST')).message;
   } catch (error) {
     result = error instanceof TypeError || error instanceof DOMException ?
       '执行结果未知，请先核对状态。' : error.message;

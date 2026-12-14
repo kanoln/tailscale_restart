@@ -22,7 +22,11 @@
     </form>
     <section id="panel" hidden>
       <div class="toolbar">
-        <div><label for="devices">当前设备</label>
+        <div>
+          <div class="device-label">
+            <label for="devices">当前设备</label>
+            <button id="rename">修改名称</button>
+          </div>
           <select id="devices" aria-label="切换设备"></select>
         </div>
         <button class="quiet" id="refresh">↻　刷新</button>
@@ -36,6 +40,18 @@
     <p role="status" id="message"></p>
     <button id="retry" hidden>重试连接</button>
   </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <h2 id="editor-title">修改本机名称</h2>
+    <form id="rename-form">
+      <label for="device-name">设备显示名称</label>
+      <input id="device-name" required maxlength="64" autocomplete="off">
+      <div role="alert" id="rename-error"></div>
+      <div class="actions">
+        <button type="button" id="cancel-rename" class="quiet">取消</button>
+        <button id="save-name">保存</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="confirm">
     <h2 id="question"></h2>
     <p id="detail"></p>

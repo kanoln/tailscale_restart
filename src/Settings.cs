@@ -1,4 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 record Device(string Name, string Url);
@@ -21,6 +25,38 @@ record LogSettings(int RetentionDays);
 record Settings(string DeviceName, int Port, Device[] Devices, NetworkSettings Tailscale,
     Target[] Targets, LogSettings Logging)
 {
+    public static string MonitorKey()
+    {
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Reconnect");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "monitor.key");
+        if (!File.Exists(path))
+        {
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            using var writer = new StreamWriter(stream);
+            writer.Write(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        }
+        return File.ReadAllText(path).Trim();
+    }
+
+    public static void SaveName(string path, string name)
+    {
+        // Patch the original document so disabled targets and additional fields survive.
+        var json = JsonNode.Parse(File.ReadAllText(path), new JsonNodeOptions { PropertyNameCaseInsensitive = true })!.AsObject();
+        json["deviceName"] = name;
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, json.ToJsonString(new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+            }) + Environment.NewLine);
+            File.Replace(temp, path, null);
+        }
+        finally { File.Delete(temp); }
+    }
+
     public static Settings Load(string path)
     {
         var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), JsonSerializerOptions.Web)

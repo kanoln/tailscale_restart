@@ -5,10 +5,20 @@ $source = if (Test-Path -LiteralPath $file) { $file } else { Join-Path $PSScript
 $config = Get-Content -Raw -Encoding UTF8 -LiteralPath $source | ConvertFrom-Json
 $name = Read-Host "设备名称（回车保留 $($config.deviceName)）"
 if ($name.Trim()) { $config.deviceName = $name.Trim() }
-$cli = Get-Command tailscale.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($cli) { $config.tailscale.executablePath = $cli.Source }
-Write-Host "Tailscale 路径 $($config.tailscale.executablePath)"
 $services = @(Get-CimInstance -ClassName Win32_Service | Sort-Object DisplayName)
+$cli = Get-Command tailscale.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+$servicePath = ($services | Where-Object Name -eq 'Tailscale' | Select-Object -First 1).PathName
+$candidates = @()
+if ($servicePath -match '^\s*"?(.+?\.exe)"?(?:\s|$)') {
+    $folder = Split-Path -Parent ([Environment]::ExpandEnvironmentVariables($Matches[1]))
+    if ($folder) { $candidates += Join-Path $folder 'tailscale.exe' }
+}
+if ($cli) { $candidates += $cli.Source }
+$candidates += $config.tailscale.executablePath
+$detected = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+if ($detected) { $config.tailscale.executablePath = $detected }
+else { Write-Warning '请手动填写 config.json 中的 tailscale.executablePath' }
+Write-Host "Tailscale 路径 $($config.tailscale.executablePath)"
 while ($true) {
     $action = Read-Host '选择操作 [s] 添加服务 [p] 添加桌面程序 [d] 添加设备链接 [Enter] 保存'
     if (!$action) { break }
