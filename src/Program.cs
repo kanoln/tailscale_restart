@@ -5,18 +5,22 @@ using System.Text;
 var demo = args is ["--demo"];
 var monitor = args is ["--monitor"];
 var foreground = args is ["--foreground"];
+var foregroundTask = args is ["--foreground-desktop" or "--foreground-stop", _];
 var root = AppContext.BaseDirectory;
 var source = File.Exists("src/Reconnect.csproj") ? Path.GetFullPath("src") : Directory.GetCurrentDirectory();
-var configPath = demo || monitor || foreground
+var configPath = demo || monitor || foreground || foregroundTask || args is ["--check-foreground"]
     ? Path.GetFullPath(Path.Combine(source, "..", demo ? "config.example.json" : "config.json"))
     : Path.Combine(root, "config.json");
 var config = Settings.Load(configPath);
-if (args is ["--check"]) return 0;
-if (args is ["--desktop", var id])
+if (args is ["--check" or "--check-foreground"]) return 0;
+if (args is ["--desktop" or "--desktop-stop" or "--foreground-desktop" or "--foreground-stop", var id])
 {
     try
     {
-        await Restart.Desktop(config.Targets.Single(t => t.Mode == "process" && t.Id == id));
+        var target = config.Targets.Single(t => t.Mode is "process" or "both" && t.Id == id);
+        bool stopOnly = args[0].EndsWith("-stop", StringComparison.Ordinal);
+        if (stopOnly && target.Mode != "both") return 1;
+        await Restart.Desktop(target, stopOnly);
         return 0;
     }
     catch { return 1; }
@@ -30,8 +34,9 @@ if (demo)
                    new("todesk", "ToDesk", true, "service", "", "")]
     };
 }
-if (foreground && config.Targets.Any(t => t.Mode != "service"))
-    throw new InvalidDataException("前台管理仅支持 Windows 服务。请禁用桌面目标或使用 Install.ps1 部署计划任务。");
+if (foreground && config.Targets.Any(t => t.Mode != "service") &&
+    string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RECONNECT_TASK_PREFIX")))
+    throw new InvalidDataException("请使用 Start.cmd 准备桌面任务。");
 var key = demo || monitor || foreground ? null : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
 if (key is { Length: < 32 }) throw new InvalidDataException("缺少本机访问密钥");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -85,17 +90,28 @@ api.AddEndpointFilter(async (context, next) =>
 });
 
 var demoStarted = false;
-string TargetState(Target target)
+string ReadState(Func<bool> check)
 {
-    if (demo) return target.Id == "sunlogin" || demoStarted ? "running" : "stopped";
-    try { return Restart.IsRunning(target) ? "running" : "stopped"; }
+    try { return check() ? "running" : "stopped"; }
     catch { return "unknown"; }
+}
+using var hostProcess = System.Diagnostics.Process.GetCurrentProcess();
+int? session = foreground || monitor ? hostProcess.SessionId : null;
+object TargetState(Target target)
+{
+    var serviceState = target.Mode == "process" ? null : demo
+        ? (target.Id == "sunlogin" || demoStarted ? "running" : "stopped")
+        : ReadState(() => Restart.ServiceRunning(target));
+    var desktopState = target.Mode == "service" ? null : ReadState(() => Restart.DesktopRunning(target, session));
+    var state = serviceState ?? desktopState;
+    if (target.Mode == "both" && serviceState != desktopState) state = "partial";
+    return new { target.Id, target.Name, target.Mode, state, serviceState, desktopState };
 }
 api.MapGet("/status", () => new
 {
     demo, monitor, foreground, deviceName = ops.DeviceName, config.Devices, health = ops.Health,
     refreshSeconds = config.Tailscale.CheckIntervalSeconds,
-    targets = config.Targets.Select(t => new { t.Id, t.Name, t.Mode, state = TargetState(t) })
+    targets = config.Targets.Select(TargetState)
 });
 
 api.MapPut("/device-name", async (RenameDevice value) =>
@@ -134,15 +150,33 @@ api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest r
             await Task.Delay(700);
             if (target.Id == "todesk") demoStarted = true;
         }
-        else if (target.Mode == "service") await Restart.Service(target.ServiceName, target.RestartDelaySeconds);
-        else await Task.Run(() => Restart.DesktopTask(target));
+        else
+        {
+            if (target.Mode == "both" && ReadState(() => Restart.DesktopRunning(target, session)) == "running")
+            {
+                try { await Task.Run(() => Restart.DesktopTask(target, foreground, stopOnly: true)); }
+                catch (Exception ex) { ops.Log($"桌面端未能关闭，继续恢复服务 {target.Id} {ex.GetType().Name}"); }
+            }
+            if (target.Mode != "process")
+                await Restart.Service(target.ServiceName, target.RestartDelaySeconds);
+            if (target.Mode != "service")
+            {
+                try { await Task.Run(() => Restart.DesktopTask(target, foreground)); }
+                catch (Exception ex) when (target.Mode == "both")
+                {
+                    ops.Log($"服务已启动，桌面端未确认 {target.Id} {ex.GetType().Name} {ex.HResult}");
+                    return Results.Json(new { message = "服务已启动，桌面端未确认。请检查登录用户、程序路径和计划任务。" }, statusCode: 500);
+                }
+                if (target.Mode == "both" && !Restart.ServiceRunning(target)) throw new InvalidOperationException();
+            }
+        }
         ops.Log("已启动 " + target.Id);
         return Results.Ok(new { message = demo ? "模拟操作完成" : "已确认程序在运行" });
     }
     catch (Exception ex)
     {
         ops.Log($"操作失败 {target.Id} {ex.GetType().Name} {ex.HResult}");
-        return Results.Json(new { message = target.Mode == "service"
+        return Results.Json(new { message = target.Mode != "process"
             ? "未能确认服务启动，请检查服务名及本机日志" : "未能确认程序启动，请检查用户登录状态及计划任务" }, statusCode: 500);
     }
     finally

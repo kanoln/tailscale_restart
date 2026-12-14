@@ -80,14 +80,13 @@ record Settings(string DeviceName, int Port, Device[] Devices, NetworkSettings T
                 string.IsNullOrWhiteSpace(t.Name) || t.RestartDelaySeconds is < 0 or > 30)
                 throw new InvalidDataException("请检查程序 ID、名称或重启延迟");
             if (!t.Enabled) continue;
-            bool valid = t.Mode switch
-            {
-                "service" => !string.IsNullOrWhiteSpace(t.ServiceName) &&
-                    !new[] { "Tailscale", "Reconnect" }.Contains(t.ServiceName, StringComparer.OrdinalIgnoreCase),
-                "process" => Path.IsPathFullyQualified(t.ExecutablePath) &&
-                    t.ExecutablePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase),
-                _ => false
-            };
+            bool valid = t.Mode is "service" or "process" or "both";
+            if (t.Mode is "service" or "both")
+                valid &= !string.IsNullOrWhiteSpace(t.ServiceName) &&
+                    !new[] { "Tailscale", "Reconnect" }.Contains(t.ServiceName.Trim(), StringComparer.OrdinalIgnoreCase);
+            if (t.Mode is "process" or "both")
+                valid &= !string.IsNullOrWhiteSpace(t.ExecutablePath) && Path.IsPathFullyQualified(t.ExecutablePath) &&
+                    t.ExecutablePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
             if (!valid) throw new InvalidDataException($"重启对象 {t.Id} 配置无效");
         }
     }

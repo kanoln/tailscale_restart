@@ -6,10 +6,12 @@
 
 适合临时用手机管理这台电脑。需要 Windows、.NET 10 SDK、已登录的 Tailscale 和管理员权限。请在可信、只有本人和管理员可修改的项目目录中运行。
 
-1. 首次使用先运行 `Configure.ps1`，按 `s` 选择实际安装的 Windows 服务。向日葵可搜索 `AweSun` 或 `Sunlogin`，留意旧版本残留的服务。已有正确的 `config.json` 可跳过。前台模式只管理服务，桌面程序需按下方步骤安装交互式计划任务。
+1. 首次使用先运行 `Configure.ps1`。按 `s` 选择 Windows 服务，按 `p` 选择桌面程序，按 `b` 同时配置两者。向日葵可搜索 `AweSun` 或 `Sunlogin`，留意旧版本残留的服务。已有正确的 `config.json` 可跳过。
 2. 关闭占用同一端口的监控测试或演示进程。双击项目根目录的 **Start.cmd**，允许 Windows 管理员提示。窗口会显示服务状态、已有的 Serve 地址、守护状态变化及手动操作结果。首次编译需要下载依赖。
 3. 手机和电脑都用与被控机相同的 Tailscale 账号，打开窗口显示的 HTTPS 地址。没有入口时，按下文「用手机监控当前电脑」第 3 步配置一次 Serve。已有转发可直接复用，脚本不会更改转发规则。
-4. 重新加载手机网页，确认顶部显示「前台管理」。点「启动」或「重启」并确认后才会操作对应服务。守护程序会按配置自动恢复 Tailscale。按 **Ctrl+C** 停止前台管理与守护，Serve 转发仍保留。脚本不安装后台服务，也不设置开机自启。
+4. 重新加载手机网页，确认顶部显示「前台管理」。点「启动」或「重启」并确认后才会操作对应目标。守护程序会按配置自动恢复 Tailscale。按 **Ctrl+C** 停止前台管理与守护并清理临时桌面任务，Serve 转发仍保留。脚本不安装后台服务，也不设置开机自启。
+
+启动脚本每次读取 `tailscale serve status --json`，显示已转发到本地管理端口的 HTTPS 地址。窗口中的地址只在启动时读取一次。新电脑仍需先配置 Serve。守护程序每轮从 `tailscale status --json` 获取探测节点和地址，网页切换设备的 `devices` 列表则由用户配置。
 
 前台模式无需填写密钥。管理接口只接受经本机以 LocalSystem 身份运行的 `tailscaled` 转发、且登录名与被控机一致的请求。电脑也请使用同一 HTTPS 地址，直接访问 `127.0.0.1` 无法管理。请妥善保护已登录该账号的设备。[Serve 身份信息](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 
@@ -46,7 +48,7 @@ tailscale serve --bg --https=9445 http://127.0.0.1:17890
 ## 在被控机上部署
 
 1. 安装 .NET 10 SDK 和 Tailscale，登录后在 Tailscale 的 Preferences 中勾选 Run unattended。在管理后台检查该设备的密钥到期时间。[Windows 无人值守说明](https://tailscale.com/docs/how-to/run-unattended)
-2. 在仓库目录打开管理员 PowerShell，运行 `./Configure.ps1`。输入自定义设备名，用 `s` 按名称搜索服务，或用 `p` 选择当前用户正在运行的桌面程序。可重复添加多个对象，按回车保存。首次配置从 `config.example.json` 生成本地 `config.json`。示例中的两个目标默认禁用。选中同 ID 可更新配置。
+2. 在仓库目录打开管理员 PowerShell，运行 `./Configure.ps1`。输入自定义设备名，用 `s` 按名称搜索服务，`p` 选择当前用户正在运行的桌面程序，或用 `b` 同时登记服务及桌面路径。可重复添加多个对象，按回车保存。首次配置从 `config.example.json` 生成本地 `config.json`。示例中的两个目标默认禁用。选中同 ID 可更新配置。
 3. 检查 `config.json`，特别是 Tailscale 的实际安装路径、服务名或程序完整路径。只登记可信的应用。选择服务模式时填写 Windows 服务的 Name。服务模式支持开机无人登录。桌面模式需要选定用户已经登录，重启会关闭该用户会话下所有匹配路径的进程，可能丢失未保存内容。
 4. 运行 `./Install.ps1`。脚本编译项目，将配置和程序复制到 `%ProgramFiles%\Reconnect`，安装并启动 Reconnect 服务。桌面程序默认以安装者身份运行，可用 `./Install.ps1 -DesktopUser '计算机名\用户名'` 指定登录用户。脚本为各桌面目标创建按需运行的交互式计划任务。
 5. 用 `tailscale serve status` 检查可用的 HTTPS 端口，再在被控机上执行下方命令。示例使用 9445，请避开已有服务。首次使用可能需要在 Tailnet 中启用 HTTPS。限定有权访问该端口的 Tailscale 用户或设备。[Serve 文档](https://tailscale.com/docs/features/tailscale-serve)
@@ -115,14 +117,20 @@ tailscale serve --bg --https=9445 http://127.0.0.1:17890
 
 每个对象代表一项可由网页手动管理的程序。可按需增加多个对象。
 
+同时填好 `serviceName` 和 `executablePath` 后，切换时只改该目标的 `mode`。前台管理按 Ctrl+C 后重新双击 `Start.cmd`，安装版重新运行 `Install.ps1` 更新配置和任务。请从目标电脑的客户端快捷方式核实桌面程序路径，当前只支持无需启动参数的客户端。
+
+组合模式 `both` 在网页分别显示服务和桌面进程状态。确认操作后先尝试关闭该用户会话中路径匹配的客户端，再启动或重启服务。服务运行后等待 2 秒，若客户端已自行启动就复用，否则在交互式用户会话中启动。服务与桌面端可以共用同一个 exe，匹配桌面进程时会排除系统服务所在的会话 0。进程存在不保证显示托盘图标或已连接远控平台。
+
+前台版使用当前会话的临时计划任务，建议使用当前登录用户确认 UAC。安装版使用指定用户的交互式任务，用户未登录时仍可恢复服务。安装版的组合模式还会在指定用户登录时检查服务，如果服务已运行且客户端缺失则尝试补启动客户端。修改或移除目标后，旧任务名为 `Reconnect-<id>` 和 `Reconnect-<id>.stop`。
+
 | 字段 | 示例或默认值 | 用途 |
 |---|---|---|
 | `id` | `sunlogin` | 固定且唯一的程序 ID，1 到 48 位英文字母、数字、下划线或连字符，忽略大小写去重 |
 | `name` | 向日葵 | 网页上的程序名称，必填 |
 | `enabled` | `false` | 启用后才会在当前设备上展示及允许管理 |
-| `mode` | `service` | `service` 按 Windows 服务名管理，`process` 按当前登录用户会话中的程序完整路径管理 |
-| `serviceName` | 空字符串 | 服务模式必填，填写目标机上的服务 Name。禁止选择 Tailscale 和 Reconnect 自身 |
-| `executablePath` | 空字符串 | 桌面程序模式必填，填目标 .exe 的绝对路径。每次动态匹配进程，避免保存易变化的 PID |
+| `mode` | `service` | `service` 仅管理系统服务，`process` 仅管理桌面程序，`both` 同时管理两者 |
+| `serviceName` | 空字符串 | `service` 和 `both` 必填，填写目标机上的服务 Name。禁止选择 Tailscale 和 Reconnect 自身 |
+| `executablePath` | 空字符串 | `process` 和 `both` 必填，填目标 .exe 的绝对路径。每次动态匹配进程，避免保存易变化的 PID |
 | `restartDelaySeconds` | 5 | 目标停止后到重新启动前的等待秒数，0 到 30。已经停止的服务直接启动 |
 
 ## 守护规则

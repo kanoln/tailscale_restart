@@ -30,6 +30,7 @@ button:disabled { opacity: .55; cursor: wait; }
 article, #login, dialog { background: white; border: 1px solid #e1e6f0; border-radius: 18px; box-shadow: 0 4px 12px #22336105; }
 article { padding: 22px; margin-top: 14px; }
 article div { overflow-wrap: anywhere; }
+article small { display: block; }
 article strong { display: block; font-size: 17px; margin-bottom: 4px; }
 .icon { display: grid; place-items: center; flex: 0 0 46px; height: 46px; background: #ebeeff; border-radius: 14px; color: #4055cc; font-size: 20px; font-weight: bold; }
 #login, dialog { padding: 28px; width: min(420px, 92vw); margin: auto; }

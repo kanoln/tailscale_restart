@@ -10,6 +10,7 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     exit 0
 }
 
+$temporaryTasks = @()
 try {
     $Host.UI.RawUI.WindowTitle = '重连 · 前台管理'
     if (!(Test-Path -LiteralPath '.\config.json' -PathType Leaf)) { & .\Configure.ps1 }
@@ -27,7 +28,11 @@ try {
     $targets = @($settings.targets | Where-Object enabled)
     if (!$targets.Count) { throw '请先运行 Configure.ps1，按 s 添加要管理的服务。' }
     foreach ($target in $targets) {
-        if ($target.mode -ne 'service') { throw '前台管理仅支持 Windows 服务。桌面目标请使用 Install.ps1 部署。' }
+        if ($target.mode -in 'process','both') {
+            if (!(Test-Path -LiteralPath $target.executablePath -PathType Leaf)) { throw "请核对 $($target.name) 的桌面路径 executablePath" }
+            Write-Host "$($target.name) · 桌面程序 · $($target.executablePath)"
+        }
+        if ($target.mode -eq 'process') { continue }
         $service = Get-Service -Name ([WildcardPattern]::Escape($target.serviceName))
         if ($service.Name -ne $target.serviceName) { throw "请核对服务名 $($target.serviceName)" }
         Write-Host "$($target.name) · $($service.Name) · $($service.Status)"
@@ -45,6 +50,19 @@ try {
     if (!$cached -or $LASTEXITCODE) { dotnet publish $project.FullName -c Release -o $output --nologo }
     if ($LASTEXITCODE) { throw '编译失败，请检查 .NET 10 SDK 和 NuGet 依赖。' }
 
+    $exe = Join-Path $output 'Reconnect.exe'
+    & $exe --check-foreground
+    if ($LASTEXITCODE) { throw '配置验证失败' }
+    . .\DesktopTasks.ps1
+    $env:RECONNECT_TASK_PREFIX = "Reconnect-Front-$([Guid]::NewGuid().ToString('N'))-"
+    foreach ($target in $targets) {
+        if ($target.mode -eq 'service') { continue }
+        $taskName = "$env:RECONNECT_TASK_PREFIX$($target.id)"
+        $temporaryTasks += $taskName
+        if ($target.mode -eq 'both') { $temporaryTasks += "$taskName.stop" }
+        Register-ReconnectDesktopTasks -Target $target -Exe $exe -User $principal.Identity.Name -Prefix $env:RECONNECT_TASK_PREFIX -Foreground
+    }
+
     $backend = "http://127.0.0.1:$port"
     $serve = $null
     try { $serve = & $cli serve status --json | ConvertFrom-Json }
@@ -58,10 +76,14 @@ try {
         Write-Warning "未找到指向 $backend 的 Serve 入口。请在另一个管理员窗口检查 tailscale serve status，选用空闲端口配置转发。"
     }
     Write-Host '请保持此窗口打开。用同一 Tailscale 账号访问 HTTPS 管理地址，按 Ctrl+C 停止。'
-    & (Join-Path $output 'Reconnect.exe') --foreground
+    & $exe --foreground
     if ($LASTEXITCODE) { throw "前台管理已退出，返回码 $LASTEXITCODE" }
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     if ($Elevated) { [void](Read-Host '按回车关闭窗口') }
     exit 1
+} finally {
+    foreach ($name in $temporaryTasks) {
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+    }
 }

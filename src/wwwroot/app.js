@@ -13,7 +13,7 @@ async function request(path, method = 'GET', body) {
   const response = await fetch(path, {
     method, headers, body: JSON.stringify(body),
     redirect: 'error',
-    signal: AbortSignal.timeout(method === 'POST' ? 125000 : 10000)
+    signal: AbortSignal.timeout(method === 'POST' ? 180000 : 10000)
   });
   if (response.status === 401) {
     if (!key && path === '/api/status' && sessionStorage.getItem('access')) {
@@ -67,13 +67,17 @@ function render(data) {
   }
   for (const target of data.targets) {
     const row = document.createElement('article');
-    row.innerHTML = '<span class="icon" aria-hidden="true"></span><div><strong></strong><small></small></div><button></button>';
+    row.innerHTML = '<span class="icon" aria-hidden="true"></span><div><strong></strong></div><button></button>';
     row.querySelector('.icon').textContent = Array.from(target.name)[0];
     row.querySelector('strong').textContent = target.name;
-    const status = row.querySelector('small');
-    status.className = target.state;
-    status.textContent = { running: '运行中', stopped: '未运行', unknown: '状态未知' }[target.state]
-      + ' · ' + (target.mode === 'service' ? '系统服务' : '桌面程序');
+    function addStatus(state, label) {
+      const status = document.createElement('small');
+      status.className = state;
+      status.textContent = { running: '运行中', stopped: '未运行', unknown: '状态未知' }[state] + ' · ' + label;
+      row.querySelector('div').append(status);
+    }
+    if (target.mode !== 'process') addStatus(target.serviceState ?? target.state, '系统服务');
+    if (target.mode !== 'service') addStatus(target.desktopState ?? target.state, '桌面程序');
     const action = target.state === 'stopped' ? '启动' : '重启';
     const button = row.querySelector('button');
     button.hidden = data.monitor;
@@ -81,8 +85,9 @@ function render(data) {
     button.onclick = () => {
       pending = target;
       byId('question').textContent = action + '「' + target.name + '」？';
-      byId('detail').textContent = '设备 · ' + data.deviceName + (data.demo ? '（模拟操作）' :
-        action === '重启' ? '。该应用当前的连接可能会中断。' : '');
+      byId('detail').textContent = '设备 · ' + data.deviceName +
+        (target.mode === 'both' ? '。将同时管理系统服务和桌面程序。' : '。') +
+        (data.demo ? '（模拟操作）' : action === '重启' ? '该应用当前的连接可能会中断。' : '');
       byId('submit').textContent = '确认' + action;
       byId('confirm').returnValue = 'cancel';
       byId('confirm').showModal();

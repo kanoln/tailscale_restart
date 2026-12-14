@@ -13,10 +13,11 @@ if (!(Test-Path -LiteralPath $settings.tailscale.executablePath -PathType Leaf))
 Get-Service -Name Tailscale -ErrorAction Stop | Out-Null
 foreach ($target in $settings.targets) {
     if (!$target.enabled) { continue }
-    if ($target.mode -eq 'service') {
+    if ($target.mode -in 'service','both') {
         $service = Get-Service -Name ([WildcardPattern]::Escape($target.serviceName)) -ErrorAction Stop
         if ($service.Name -ne $target.serviceName) { throw '请填写准确的服务名' }
-    } elseif (!(Test-Path -LiteralPath $target.executablePath -PathType Leaf)) { throw '桌面程序路径不存在' }
+    }
+    if ($target.mode -in 'process','both' -and !(Test-Path -LiteralPath $target.executablePath -PathType Leaf)) { throw '桌面程序路径不存在' }
 }
 dotnet publish (Join-Path $PSScriptRoot 'src') -c Release -o $publish
 if ($LASTEXITCODE) { throw '发布失败' }
@@ -45,11 +46,10 @@ if (!(Test-Path -LiteralPath $keyFile)) {
     if ($LASTEXITCODE) { throw '访问密钥权限设置失败' }
     [IO.File]::WriteAllText($keyFile, [Convert]::ToBase64String($bytes))
 }
+. (Join-Path $PSScriptRoot 'DesktopTasks.ps1')
 foreach ($target in $settings.targets) {
-    if (!$target.enabled -or $target.mode -ne 'process') { continue }
-    $action = New-ScheduledTaskAction -Execute $exe -Argument "--desktop $($target.id)"
-    $principal = New-ScheduledTaskPrincipal -UserId $DesktopUser -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName "Reconnect-$($target.id)" -Principal $principal -Action $action -Force | Out-Null
+    if (!$target.enabled -or $target.mode -notin 'process','both') { continue }
+    Register-ReconnectDesktopTasks -Target $target -Exe $exe -User $DesktopUser -Prefix 'Reconnect-'
 }
 if (!$existing) {
     New-Service -Name Reconnect -BinaryPathName ('"' + $exe + '"') -StartupType Automatic -DisplayName 'Reconnect 组网守护' | Out-Null

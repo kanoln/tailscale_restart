@@ -20,7 +20,7 @@ if ($detected) { $config.tailscale.executablePath = $detected }
 else { Write-Warning '请手动填写 config.json 中的 tailscale.executablePath' }
 Write-Host "Tailscale 路径 $($config.tailscale.executablePath)"
 while ($true) {
-    $action = Read-Host '选择操作 [s] 添加服务 [p] 添加桌面程序 [d] 添加设备链接 [Enter] 保存'
+    $action = Read-Host '选择操作 [s] 添加服务 [b] 服务和桌面程序 [p] 添加桌面程序 [d] 添加设备链接 [Enter] 保存'
     if (!$action) { break }
     if ($action -eq 'd') {
         $aliasName = Read-Host '其他设备的显示名称'
@@ -28,8 +28,8 @@ while ($true) {
         $config.devices = @($config.devices | Where-Object { $_.url -ne $url }) + @([pscustomobject]@{name=$aliasName; url=$url})
         continue
     }
-    if ($action -eq 's') {
-        $query = Read-Host '输入服务名或路径关键词（如 Sunlogin、ToDesk，回车列出全部）'
+    if ($action -in 's','b') {
+        $query = Read-Host '输入服务名或路径关键词（如 AweSun、Sunlogin、ToDesk，回车列出全部）'
         $items = @($services | Where-Object {
             "$($_.Name) $($_.DisplayName) $($_.PathName)" -match [regex]::Escape($query)
         } | Select-Object Name, DisplayName, State, ProcessId)
@@ -52,6 +52,15 @@ while ($true) {
     $index = 0
     if (![int]::TryParse((Read-Host '选择编号（回车取消）'), [ref]$index) -or $index -lt 0 -or $index -ge $items.Count) { continue }
     $selected = $items[$index]
+    $desktopPath = [string]$selected.Path
+    if ($action -eq 'b') {
+        $mode = 'both'
+        $desktopPath = (Read-Host '请从桌面快捷方式的目标复制客户端 exe 完整路径，不含参数').Trim().Trim('"')
+        if ($desktopPath -notmatch '(?i)\.exe$' -or !(Test-Path -LiteralPath $desktopPath -PathType Leaf)) {
+            Write-Warning '桌面程序路径无效'
+            continue
+        }
+    }
     $id = Read-Host '程序 ID（例如 sunlogin 或 todesk，同 ID 更新）'
     if ($id -notmatch '^[a-zA-Z0-9_-]{1,48}$') { Write-Warning '无效 ID'; continue }
     $label = Read-Host '网页显示名称'
@@ -62,7 +71,7 @@ while ($true) {
         enabled = $true
         mode = $mode
         serviceName = [string]$selected.Name
-        executablePath = [string]$selected.Path
+        executablePath = $desktopPath
         restartDelaySeconds = 5
     }
     $config.targets = @($config.targets | Where-Object { $_.id -ne $id }) + @($target)

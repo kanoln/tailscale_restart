@@ -72,14 +72,15 @@ static class Restart
         service.WaitForStatus(ServiceControllerStatus.Running, timeout);
     }
 
-    static List<Process> Matching(string path, int? session = null)
+    // A service and its desktop client may run the exact same executable.
+    static List<Process> Matching(string path, int? session)
     {
         var matches = new List<Process>();
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
         {
             try
             {
-                if ((session == null || process.SessionId == session) &&
+                if (process.SessionId != 0 && (session == null || process.SessionId == session) &&
                     path.Equals(process.MainModule?.FileName, StringComparison.OrdinalIgnoreCase))
                 {
                     matches.Add(process);
@@ -92,26 +93,52 @@ static class Restart
         return matches;
     }
 
-    public static bool IsRunning(Target target)
+    public static bool ServiceRunning(Target target)
     {
-        if (target.Mode == "service")
-        {
-            using var controller = new ServiceController(target.ServiceName);
-            return controller.Status == ServiceControllerStatus.Running;
-        }
+        using var controller = new ServiceController(target.ServiceName);
+        return controller.Status == ServiceControllerStatus.Running;
+    }
+
+    public static bool DesktopRunning(Target target, int? session)
+    {
         if (!File.Exists(target.ExecutablePath)) throw new FileNotFoundException();
-        var processes = Matching(target.ExecutablePath);
+        var processes = Matching(Path.GetFullPath(target.ExecutablePath), session);
         foreach (var process in processes) process.Dispose();
         return processes.Count > 0;
     }
 
     // Executed only in the selected user's interactive task, never as LocalSystem.
-    public static async Task Desktop(Target target)
+    public static async Task Desktop(Target target, bool stopOnly)
     {
         var path = Path.GetFullPath(target.ExecutablePath);
         if (!Environment.UserInteractive || !File.Exists(path)) throw new InvalidOperationException();
         using var self = Process.GetCurrentProcess();
-        var matches = Matching(path, self.SessionId);
+        if (self.SessionId == 0) throw new InvalidOperationException();
+        if (target.Mode == "both" && !stopOnly)
+        {
+            if (!ServiceRunning(target)) throw new InvalidOperationException();
+            // The service may launch its own client on startup.
+            await Task.Delay(2000);
+        }
+        else
+        {
+            CloseDesktop(path, self.SessionId);
+            if (stopOnly) return;
+            await Task.Delay(TimeSpan.FromSeconds(target.RestartDelaySeconds));
+        }
+        if (DesktopRunning(target, self.SessionId)) return;
+        using var started = Process.Start(new ProcessStartInfo(path)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(path)!
+        });
+        await Task.Delay(2000);
+        if (!DesktopRunning(target, self.SessionId)) throw new InvalidOperationException();
+    }
+
+    static void CloseDesktop(string path, int session)
+    {
+        var matches = Matching(path, session);
         try
         {
             foreach (var process in matches)
@@ -124,33 +151,25 @@ static class Restart
             }
         }
         finally { foreach (var process in matches) process.Dispose(); }
-        await Task.Delay(TimeSpan.FromSeconds(target.RestartDelaySeconds));
-        var restarted = Matching(path, self.SessionId);
-        foreach (var process in restarted) process.Dispose();
-        if (restarted.Count == 0)
-        {
-            using var started = Process.Start(new ProcessStartInfo(path)
-            {
-                UseShellExecute = false,
-                WorkingDirectory = Path.GetDirectoryName(path)!
-            });
-        }
-        await Task.Delay(2000);
-        var verified = Matching(path, self.SessionId);
-        foreach (var process in verified) process.Dispose();
-        if (verified.Count == 0) throw new InvalidOperationException();
     }
 
-    public static void DesktopTask(Target target)
+    public static void DesktopTask(Target target, bool foreground, bool stopOnly = false)
     {
+        var prefix = foreground ? Environment.GetEnvironmentVariable("RECONNECT_TASK_PREFIX") : "Reconnect-";
+        if (string.IsNullOrEmpty(prefix)) throw new InvalidOperationException("请使用 Start.cmd");
         dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
         scheduler.Connect();
-        dynamic task = scheduler.GetFolder(@"\").GetTask("Reconnect-" + target.Id);
+        dynamic task = scheduler.GetFolder(@"\").GetTask(prefix + target.Id + (stopOnly ? ".stop" : ""));
         if (task.State != 3) throw new InvalidOperationException();
         var previous = (DateTime)task.LastRunTime;
-        dynamic running = task.Run(null);
+        if (foreground)
+        {
+            using var self = Process.GetCurrentProcess();
+            task.RunEx(null, 4, self.SessionId, null); // TASK_RUN_USE_SESSION_ID
+        }
+        else task.Run(null);
         var timer = Stopwatch.StartNew();
-        while (timer.Elapsed < TimeSpan.FromSeconds(90))
+        while (timer.Elapsed < TimeSpan.FromSeconds(target.Mode == "both" ? 35 : 90))
         {
             Thread.Sleep(500);
             if (task.State == 3 && (DateTime)task.LastRunTime != previous)
