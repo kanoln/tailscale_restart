@@ -37,6 +37,9 @@ article strong { display: block; font-size: 17px; margin-bottom: 4px; }
 h1 { font-size: 24px; margin-bottom: 22px; }
 input { display: block; width: 100%; padding: 10px; border: 1px solid #bdc8db; border-radius: 8px; margin-bottom: 20px; }
 #login button { width: 100%; }
+#pair { margin-top: 20px; }
+#pairing { text-align: center; overflow-wrap: anywhere; }
+#code { width: min(270px, 100%); }
 dialog::backdrop { background: #101e4059; }
 #confirm form, .actions { justify-content: flex-end; }
 dialog p, #message, #targets > p { margin: 16px 0; color: #53617e; overflow-wrap: anywhere; }

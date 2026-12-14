@@ -14,7 +14,7 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
         if (schedule.Enabled) nextCheck = schedule.Next(DateTime.Now.AddSeconds(-1));
         while (!token.IsCancellationRequested)
         {
-            try { await Tick(token); }
+            try { await Tick(token); operations.LastCheck = DateTimeOffset.Now.ToString("O"); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
@@ -30,7 +30,7 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
     {
         if (operations.Health == message) return;
         operations.Health = message;
-        operations.Log(message);
+        operations.Log(message, message.Contains("外网") ? "网络" : "组网");
     }
 
     async Task Tick(CancellationToken token)
@@ -44,6 +44,8 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
         var link = await network.Probe(token);
         if (link == Link.Verified)
         {
+            operations.InternetState = "本轮未探测";
+            if (offline) operations.Log("组网通信已恢复", "网络");
             offline = pending = false;
             stableSince = null;
             failures = 0;
@@ -52,6 +54,7 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
         }
         if (!await network.Internet(token))
         {
+            operations.InternetState = "探测失败";
             offline = true;
             pending = false;
             stableSince = null;
@@ -59,8 +62,11 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
             SetStatus("等待外网恢复");
             return;
         }
+        operations.InternetState = "可用";
+        if (offline && stableSince == null) operations.Log("外网探测恢复", "网络");
         if (operations.MonitorOnly)
         {
+            offline = false;
             pending = false;
             SetStatus(link switch
             {
@@ -117,9 +123,9 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
             return;
         }
 
-        SetStatus("正在复测组网");
         for (int i = 0; i < schedule.RetryCount; i++)
         {
+            SetStatus($"正在复测组网 · {i + 1}/{schedule.RetryCount}");
             var delay = probeStarted.AddSeconds(schedule.RetryIntervalSeconds) - DateTime.UtcNow;
             if (delay > TimeSpan.Zero) await Task.Delay(delay, token);
             probeStarted = DateTime.UtcNow;
@@ -146,6 +152,7 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
         }
         if (!await network.Internet(token))
         {
+            operations.InternetState = "探测失败";
             offline = true;
             pending = false;
             failures = 0;
@@ -161,6 +168,8 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
             nextAllowed = DateTime.UtcNow.AddSeconds(settings.RestartCooldownSeconds);
             SetStatus("正在恢复 Tailscale · " + link);
             await network.Recover(link, token);
+            operations.LastRecovery = DateTimeOffset.Now.ToString("O");
+            Interlocked.Increment(ref operations.Recoveries);
             SetStatus("已执行恢复，等待复测");
         }
         finally { operations.Gate.Release(); }

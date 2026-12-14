@@ -1,0 +1,18 @@
+plugins {
+    id 'com.android.application' version '9.3.0'
+}
+android {
+    namespace 'io.github.kanoln.reconnect'
+    compileSdk = 37
+    defaultConfig {
+        applicationId 'io.github.kanoln.reconnect'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+    }
+    sourceSets.main.assets.srcDirs = ['../controller/wwwroot', '../src/wwwroot/shared']
+}
+dependencies {
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+}

@@ -22,7 +22,7 @@ record NetworkSettings(string ExecutablePath, int CheckIntervalSeconds, int Fail
     int ManagementIdleGraceSeconds, string[] InternetChecks, Schedule ScheduledCheck);
 record LogSettings(int RetentionDays);
 record Settings(string DeviceName, int Port, Device[] Devices, NetworkSettings Tailscale,
-    Target[] Targets, LogSettings Logging)
+    Target[] Targets, LogSettings Logging, bool AllowServeManagement = false)
 {
     public static void SaveName(string path, string name)
     {

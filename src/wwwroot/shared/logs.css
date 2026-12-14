@@ -1,0 +1,13 @@
+.log-view { width:min(580px,94vw); max-height:90vh; padding:20px; color:#192441; border:0; border-radius:20px; }
+.log-view[open] { display:flex; flex-direction:column; gap:14px; }
+.log-view .log-head,.log-view .log-foot,.log-view form { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.log-head strong { font-size:18px; overflow-wrap:anywhere; flex:1; }
+.log-view .log-head button,.log-view .log-foot button { background:#edf1fa; color:#394f85; padding:5px 10px; }
+.log-view .log-head button { font-size:20px; }
+.log-view input,.log-view select { flex:1; min-width:95px; font:inherit; color:inherit; background:#f1f4fa; padding:8px; margin:0; border:0; width:auto; font-size:14px; border-radius:9px; }
+.log-view button { font-size:13px; padding:9px 10px; }
+.log-view ol { overflow:auto; margin:0; list-style:none; padding:0; min-height:60px; font-size:15px; }
+.log-view li { padding:10px 0; border-top:1px solid #e2e7f0; overflow-wrap:anywhere; }
+.log-view li span,.log-meta,.log-foot { display:block; font-size:12px; color:#586683; }
+.log-view li span { font-variant-numeric:tabular-nums; margin-bottom:4px; }
+.log-view::backdrop { background:#18243f66; }

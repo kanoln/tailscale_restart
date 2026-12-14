@@ -100,6 +100,12 @@ sealed class Network(NetworkSettings settings)
         }
     }
 
+    public async Task<object> Candidates(int port, CancellationToken token)
+    {
+        var json = await Run(token, "status", "--json");
+        return Discovery.Candidates(json ?? "{}", port, includeSelf: false);
+    }
+
     public async Task<Link> Probe(CancellationToken token)
     {
         using var service = new ServiceController("Tailscale");

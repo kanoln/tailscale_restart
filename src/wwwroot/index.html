@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>重连 · 设备管理</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/shared/logs.css">
+  <script src="/shared/logs.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -34,12 +36,19 @@
       <div class="network">
         <span id="health"></span><span id="updated"></span>
       </div>
-      <h2>应用管理</h2>
+      <div class="toolbar"><h2>应用管理</h2><button id="logs" class="quiet">查看日志</button></div>
       <div id="targets"></div>
+      <button class="quiet" id="pair" hidden>手机扫码添加</button>
     </section>
     <p role="status" id="message"></p>
     <button id="retry" hidden>重试连接</button>
   </main>
+  <dialog id="pairing">
+    <h2>用重连控制端扫码</h2>
+    <img id="code" alt="本机管理地址二维码">
+    <p id="pair-url"></p>
+    <form method="dialog"><button>关闭</button></form>
+  </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <h2 id="editor-title">修改本机名称</h2>
     <form id="rename-form">

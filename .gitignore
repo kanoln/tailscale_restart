@@ -31,3 +31,10 @@ publish/
 *.zip
 *.exe
 *.dll
+*.apk
+*.jks
+*.keystore
+local.properties
+.gradle/
+build/
+gradle.properties.local

@@ -60,7 +60,7 @@ app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
     headers.CacheControl = "no-store";
-    headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     headers.XContentTypeOptions = "nosniff";
     headers["Referrer-Policy"] = "no-referrer";
     await next();
@@ -83,7 +83,9 @@ api.AddEndpointFilter(async (context, next) =>
     else if (key != null)
     {
         var auth = request.Headers.Authorization.ToString();
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + key)))
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + key))
+            && !(config.AllowServeManagement && await request.HttpContext.RequestServices.GetRequiredService<Network>()
+                .CanAccess(request, requireServe: true)))
             return Results.Unauthorized();
     }
     return await next(context);
@@ -107,11 +109,56 @@ object TargetState(Target target)
     if (target.Mode == "both" && serviceState != desktopState) state = "partial";
     return new { target.Id, target.Name, target.Mode, state, serviceState, desktopState };
 }
-api.MapGet("/status", () => new
+var started = DateTimeOffset.Now;
+api.MapGet("/status", (HttpRequest request) => new
 {
+    agent = "reconnect-v1", started, observedAt = DateTimeOffset.Now, system = Environment.OSVersion.VersionString,
+    ops.InternetState, ops.LastCheck, ops.LastRecovery, ops.Recoveries,
+    autoRecovery = !demo && !monitor,
+    nextCheck = !demo && !monitor && config.Tailscale.ScheduledCheck.Enabled
+        ? (DateTime?)config.Tailscale.ScheduledCheck.Next(DateTime.Now) : null,
+    pairable = !demo && !monitor && Discovery.IsAgentUrl("https://" + request.Host.Value),
+    keyless = key == null || !request.Headers.ContainsKey("Authorization"),
     demo, monitor, foreground, deviceName = ops.DeviceName, config.Devices, health = ops.Health,
     refreshSeconds = config.Tailscale.CheckIntervalSeconds,
     targets = config.Targets.Select(TargetState)
+});
+
+api.MapGet("/logs", (string? date, string? type) =>
+{
+    DateOnly? day = null;
+    if (date != null)
+    {
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var parsed))
+            return Results.BadRequest(new { message = "日期格式无效" });
+        day = parsed;
+    }
+    try { return Results.Ok(new { entries = ops.Events.Read(day, type), fetched = DateTimeOffset.Now }); }
+    catch (ArgumentException)
+    { return Results.BadRequest(new { message = "请检查日志类型或日期是否在保留期内" }); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    { return Results.Json(new { message = "日志暂时无法读取" }, statusCode: 503); }
+});
+
+api.MapGet("/discovery", async (int? port, HttpRequest request) =>
+{
+    if (demo || monitor) return Results.Ok(new { urls = Array.Empty<string>() });
+    if (port is < 1 or > 65535) return Results.BadRequest();
+    try
+    {
+        var network = request.HttpContext.RequestServices.GetRequiredService<Network>();
+        return Results.Ok(await network.Candidates(port ?? 9445, request.HttpContext.RequestAborted));
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException) { return Results.StatusCode(503); }
+});
+
+api.MapGet("/pair", (HttpRequest request) =>
+{
+    var url = "https://" + request.Host.Value;
+    if (demo || monitor || !Discovery.IsAgentUrl(url)) return Results.BadRequest();
+    var png = QRCoder.PngByteQRCodeHelper.GetQRCode(url, QRCoder.QRCodeGenerator.ECCLevel.M, 8);
+    return Results.Ok(new { image = Convert.ToBase64String(png), url });
 });
 
 api.MapPut("/device-name", async (RenameDevice value) =>
@@ -124,6 +171,7 @@ api.MapPut("/device-name", async (RenameDevice value) =>
     {
         if (!demo) Settings.SaveName(configPath, name);
         ops.DeviceName = name;
+        ops.Log("已修改设备名称", "操作");
         ops.MarkManaged();
         return Results.Ok(new { deviceName = name });
     }
@@ -144,7 +192,7 @@ api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest r
     if (!await ops.Gate.WaitAsync(0)) return Results.Conflict(new { message = "正在执行其他操作，请稍后重试" });
     try
     {
-        ops.Log("开始操作 " + target.Id);
+        ops.Log("开始操作 " + target.Id, "操作");
         if (demo)
         {
             await Task.Delay(700);
@@ -185,11 +233,10 @@ api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest r
         ops.Gate.Release();
     }
 });
-if (foreground)
-{
-    app.Lifetime.ApplicationStarted.Register(() =>
-        ops.Log($"前台管理已启动 · {ops.DeviceName} · Tailscale 自动恢复已开启。按 Ctrl+C 停止。"));
-}
+app.Lifetime.ApplicationStarted.Register(() =>
+    ops.Log(foreground ? "前台管理已启动 · Tailscale 自动恢复已开启。按 Ctrl+C 停止。" :
+        monitor ? "监控测试已启动" : "被控服务已启动", "系统"));
+app.Lifetime.ApplicationStopping.Register(() => ops.Log("被控端正在停止", "系统"));
 await app.RunAsync();
 return 0;
 

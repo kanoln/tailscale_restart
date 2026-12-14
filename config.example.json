@@ -1,6 +1,7 @@
 {
   "deviceName": "办公电脑 01",
   "port": 17890,
+  "allowServeManagement": false,
   "devices": [],
   "tailscale": {
     "executablePath": "C:\\Program Files\\Tailscale\\tailscale.exe",

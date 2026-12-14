@@ -30,6 +30,7 @@ async function request(path, method = 'GET', body) {
 }
 
 function logout() {
+  localStorage.removeItem('reconnect.events.v1:' + location.origin);
   clearTimeout(refreshTimer);
   monitorInterval = null;
   byId('editor').close();
@@ -49,7 +50,14 @@ function setBusy(value) {
 function render(data) {
   byId('login').hidden = true;
   byId('panel').hidden = false;
-  byId('logout').hidden = data.demo || data.monitor || data.foreground;
+  byId('logout').hidden = data.keyless;
+  byId('pair').hidden = !data.pairable;
+  byId('logs').onclick = () => showLogs(data.deviceName, data.demo ? 'demo' : location.origin, (date, type) => {
+    const filters = new URLSearchParams();
+    if (date) filters.set('date', date);
+    if (type) filters.set('type', type);
+    return request('/api/logs?' + filters);
+  });
   byId('mode').textContent = data.demo ? '本地演示 · 模拟操作' : data.monitor ? '监控测试' :
     data.foreground ? '前台管理' : '设备管理';
   const devices = byId('devices');
@@ -114,7 +122,7 @@ async function refresh(message = '') {
   byId('retry').hidden = true;
   try {
     const data = await request('/api/status');
-    if (data.monitor || data.demo || data.foreground) {
+    if (data.keyless) {
       sessionStorage.removeItem('access');
       key = '';
     } else if (key) {
@@ -193,5 +201,13 @@ byId('login').onsubmit = event => {
   refresh();
 };
 byId('logout').onclick = logout;
+byId('pair').onclick = async () => {
+  try {
+    const code = await request('/api/pair');
+    byId('pair-url').textContent = code.url;
+    byId('code').src = 'data:image/png;base64,' + code.image;
+    byId('pairing').showModal();
+  } catch { byId('message').textContent = '无法获取配对二维码，请确认 Serve 地址。'; }
+};
 byId('refresh').onclick = byId('retry').onclick = () => refresh();
 refresh();

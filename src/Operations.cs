@@ -4,9 +4,12 @@ using System.ServiceProcess;
 sealed class Operations(Settings settings, bool demo)
 {
     public readonly SemaphoreSlim Gate = new(1, 1);
-    private readonly Lock logLock = new();
+    public readonly EventLogStore Events = new(Path.Combine(AppContext.BaseDirectory, "logs"), settings.Logging.RetentionDays, demo);
     private DateTime lastManagement = DateTime.MinValue;
-    private int logDay;
+    public volatile string InternetState = "未检测";
+    public volatile string LastCheck = "";
+    public volatile string LastRecovery = "";
+    public int Recoveries;
     public volatile string Health = demo ? "演示模式" : "等待首次检查";
     public volatile string DeviceName = settings.DeviceName;
     public bool MonitorOnly { get; init; }
@@ -17,30 +20,16 @@ sealed class Operations(Settings settings, bool demo)
     public bool RecentlyManaged =>
         DateTime.UtcNow - lastManagement < TimeSpan.FromSeconds(settings.Tailscale.ManagementIdleGraceSeconds);
 
-    public void Log(string message)
+    public void Log(string message, string type = "应用")
     {
         if (demo) return;
-        lock (logLock)
+        try
         {
-            try
-            {
-                var today = DateTime.Now;
-                if (ShowConsole) Console.WriteLine($"{today:HH:mm:ss} {message}");
-                var folder = Path.Combine(AppContext.BaseDirectory, "logs");
-                Directory.CreateDirectory(folder);
-                File.AppendAllText(Path.Combine(folder, $"{today:yyyy-MM-dd}.log"),
-                    $"{today:HH:mm:ss} {message}{Environment.NewLine}");
-                if (logDay == today.DayOfYear) return;
-                foreach (var file in Directory.EnumerateFiles(folder, "????-??-??.log"))
-                    if (File.GetLastWriteTime(file) < today.AddDays(-settings.Logging.RetentionDays))
-                        File.Delete(file);
-                logDay = today.DayOfYear;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine("日志写入失败");
-            }
+            if (ShowConsole) Console.WriteLine($"{DateTime.Now:HH:mm:ss} {message}");
+            Events.Write(message, type);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { Console.Error.WriteLine("日志写入失败"); }
     }
 }
 
