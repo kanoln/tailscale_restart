@@ -72,6 +72,7 @@ try {
     }
     if ($urls) {
         foreach ($url in $urls) { Write-Host "手机和电脑管理地址  $url" -ForegroundColor Green }
+        Write-Host '在电脑浏览器打开上方绿色地址，点击应用列表下方的「手机扫码添加」即可显示二维码。'
     } else {
         Write-Warning "未找到指向 $backend 的 Serve 入口。请在另一个管理员窗口检查 tailscale serve status，选用空闲端口配置转发。"
     }

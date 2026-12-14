@@ -277,9 +277,13 @@ function add(value = '') {
   }, native && '扫码添加', () => native.scan());
   const input = field('被控端的 HTTPS 地址','url',value);
   input.placeholder = 'https://pc.example.ts.net:9445/';
-  $('fields').prepend(el('p','在被控电脑上打开管理页，点“手机扫码添加”，或复制启动窗口显示的完整地址。'));
+  $('fields').prepend(el('p', native
+    ? '在被控电脑浏览器中打开启动窗口里的绿色 HTTPS 地址，点击应用列表下方的“手机扫码添加”。也可直接粘贴该地址。'
+    : '粘贴被控电脑启动窗口里显示的完整 HTTPS 管理地址。'));
 }
-window.scanned = value => {
+window.scanned = (value, error) => {
+  if (!dialog.open) add();
+  if (error) { $('error').textContent = error; return; }
   try { add(address(value)); } catch { $('error').textContent = '请扫描被控端生成的二维码'; }
 };
 function unlock(d) {

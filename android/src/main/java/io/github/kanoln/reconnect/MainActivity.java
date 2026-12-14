@@ -2,12 +2,13 @@ package io.github.kanoln.reconnect;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.*;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.webkit.*;
-import com.google.zxing.integration.android.IntentIntegrator;
-import com.google.zxing.integration.android.IntentResult;
+import com.google.zxing.client.android.Intents;
+import com.journeyapps.barcodescanner.CaptureActivity;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.URL;
@@ -17,8 +18,12 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends Activity {
     private static final String BASE = "https://appassets.androidplatform.net/";
+    private static final int SCAN_REQUEST = 42;
     private final ExecutorService pool = Executors.newFixedThreadPool(6);
     private WebView web;
+    private boolean scanning;
+    private boolean pageReady;
+    private String pendingScanResult;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,6 +40,14 @@ public final class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                if (!(BASE + "index.html").equals(url)) return;
+                pageReady = true;
+                if (pendingScanResult != null) {
+                    send(pendingScanResult);
+                    pendingScanResult = null;
+                }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return true;
             }
@@ -60,12 +73,36 @@ public final class MainActivity extends Activity {
         runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript(code, null); });
     }
 
-    private final class Bridge {
-        @JavascriptInterface public void scan() {
-            runOnUiThread(() -> new IntentIntegrator(MainActivity.this)
-                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE).setPrompt("扫描被控端的管理地址")
-                .setBeepEnabled(false).setOrientationLocked(false).initiateScan());
+    private void scanResult(String contents, String error) {
+        scanning = false;
+        String callback = "window.scanned(" + JSONObject.quote(contents) + "," + JSONObject.quote(error) + ")";
+        if (pageReady) send(callback);
+        else pendingScanResult = callback;
+    }
+
+    private void startScanner() {
+        if (scanning || isFinishing() || isDestroyed()) return;
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            scanResult("", "这台设备没有可用相机，请粘贴管理地址。");
+            return;
         }
+        scanning = true;
+        try {
+            // Launch the bundled camera activity directly. It requests CAMERA on first use.
+            Intent intent = new Intent(this, CaptureActivity.class).setAction(Intents.Scan.ACTION)
+                .putExtra(Intents.Scan.FORMATS, "QR_CODE")
+                .putExtra(Intents.Scan.PROMPT_MESSAGE, "扫描被控端管理页上的二维码")
+                .putExtra(Intents.Scan.ORIENTATION_LOCKED, false)
+                .putExtra(Intents.Scan.BEEP_ENABLED, false)
+                .putExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false);
+            startActivityForResult(intent, SCAN_REQUEST);
+        } catch (RuntimeException | LinkageError e) {
+            scanResult("", "无法打开扫码页，请重试或粘贴管理地址。");
+        }
+    }
+
+    private final class Bridge {
+        @JavascriptInterface public void scan() { runOnUiThread(MainActivity.this::startScanner); }
         @JavascriptInterface public void request(int id, String raw) {
             pool.execute(() -> {
                 try {
@@ -156,10 +193,16 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent intent) {
-        IntentResult qr = IntentIntegrator.parseActivityResult(code, result, intent);
-        if (qr != null) {
-            if (qr.getContents() != null) send("window.scanned(" + JSONObject.quote(qr.getContents()) + ")");
-        } else super.onActivityResult(code, result, intent);
+        if (code != SCAN_REQUEST) {
+            super.onActivityResult(code, result, intent);
+            return;
+        }
+        String value = intent == null ? null : intent.getStringExtra(Intents.Scan.RESULT);
+        if (result == RESULT_OK && value != null && !value.isEmpty() && value.length() <= 512)
+            scanResult(value, "");
+        else if (intent != null && intent.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false))
+            scanResult("", "相机权限未开启。请在系统设置中允许重连使用相机，或直接粘贴管理地址。");
+        else scanResult("", "未获取二维码，可重新扫码或粘贴管理地址。");
     }
     @Override protected void onPause() {
         web.evaluateJavascript("window.setPaused?.(true)", null);
@@ -177,7 +220,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         pool.shutdownNow();
-        ((ViewGroup)web.getParent()).removeView(web);
+        if (web.getParent() instanceof ViewGroup) ((ViewGroup)web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();
     }

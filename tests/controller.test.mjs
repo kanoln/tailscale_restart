@@ -40,6 +40,7 @@ for (const mobile of [false, true]) test((mobile ? 'Android' : 'Windows') + ' lo
     addEventListener() {}
   };
   const get = document.getElementById;
+  let scans = 0;
   function response(raw) {
     const req = JSON.parse(raw);
     requests.push(req);
@@ -53,6 +54,7 @@ for (const mobile of [false, true]) test((mobile ? 'Android' : 'Windows') + ' lo
   }
   const window = {addEventListener() {}};
   if (mobile) window.ReconnectNative = {
+    scan() { scans++; },
     request(id, raw) { queueMicrotask(() => window.receive(id, JSON.stringify(response(raw)))); }
   };
   const context = createContext({document, window, URL, AbortSignal, setTimeout, clearTimeout,
@@ -64,6 +66,25 @@ for (const mobile of [false, true]) test((mobile ? 'Android' : 'Windows') + ' lo
   const logs = () => requests.filter(r => r.op === 'logs');
   assert.equal(get('devices').children.length,2);
   assert(!requests.some(r => r.url?.includes('stranger')));
+  if (mobile) {
+    const before = requests.length;
+    get('add').onclick();
+    get('alternate').onclick();
+    assert.equal(scans,1);
+    const address = () => get('fields').children.at(-1).children[0];
+    address().value = first;
+    window.scanned('', '相机权限未开启');
+    assert.equal(get('error').textContent, '相机权限未开启');
+    assert.equal(address().value, first);
+    window.scanned('https://example.org');
+    assert.match(get('error').textContent,/二维码/);
+    get('formDialog').close();
+    window.scanned(second + '/', '');
+    assert.equal(get('formDialog').open, true);
+    assert.equal(address().value, second);
+    assert.equal(requests.length, before, 'scan must wait for confirmation');
+    get('formDialog').close();
+  }
   await get('refresh').onclick();
   await get('find').onclick();
   await flush();

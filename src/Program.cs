@@ -157,7 +157,7 @@ api.MapGet("/pair", (HttpRequest request) =>
 {
     var url = "https://" + request.Host.Value;
     if (demo || monitor || !Discovery.IsAgentUrl(url)) return Results.BadRequest();
-    var png = QRCoder.PngByteQRCodeHelper.GetQRCode(url, QRCoder.QRCodeGenerator.ECCLevel.M, 8);
+    var png = QRCoder.PngByteQRCodeHelper.GetQRCode(url, QRCoder.QRCodeGenerator.ECCLevel.Q, 8);
     return Results.Ok(new { image = Convert.ToBase64String(png), url });
 });
 
