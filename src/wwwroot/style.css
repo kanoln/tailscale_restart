@@ -1,0 +1,44 @@
+:root { font: 16px/1.55 system-ui, "Microsoft YaHei", sans-serif; color: #192441; background: #f4f6fa; }
+* { box-sizing: border-box; }
+body, h1, h2, p { margin: 0; }
+header { background: #fff; border-bottom: 1px solid #e4e8f0; }
+.bar, main { width: min(690px, 92vw); margin: auto; }
+.bar, .toolbar, .network, article, dialog form { display: flex; align-items: center; gap: 14px; }
+.bar { height: 70px; }
+.logo { color: white; font: bold 27px/36px system-ui; background: #465cd6; width: 36px; border-radius: 11px; text-align: center; }
+strong, h2 { font-size: 19px; }
+#mode { border-left: 1px solid #d6dce8; padding-left: 14px; }
+main { padding: 50px 0; }
+.toolbar, .network { justify-content: space-between; }
+.toolbar > div { min-width: 0; }
+label, .network, #mode, small { font-size: 14px; color: #586683; }
+label { display: block; margin-bottom: 6px; }
+button, select, input { font: inherit; color: inherit; border: 0; }
+select { background: transparent; font-size: clamp(22px, 5vw, 30px); font-weight: bold; max-width: 100%; cursor: pointer; }
+.network { margin: 16px 0 36px; flex-wrap: wrap; }
+#health::before, small::before { content: ""; display: inline-block; background: #93a1ba; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
+.running::before, #health.ok::before { background: #17a67b; }
+button { cursor: pointer; padding: 10px 21px; border-radius: 10px; font-size: 15px; font-weight: 600; color: white; background: #4055cc; white-space: nowrap; }
+button:hover { filter: brightness(.94); }
+button:disabled { opacity: .55; cursor: wait; }
+.quiet { color: #384972; background: #e9edf6; }
+#logout, article button { margin-left: auto; }
+article, #login, dialog { background: white; border: 1px solid #e1e6f0; border-radius: 18px; box-shadow: 0 4px 12px #22336105; }
+article { padding: 22px; margin-top: 14px; }
+article div { overflow-wrap: anywhere; }
+article strong { display: block; font-size: 17px; margin-bottom: 4px; }
+.icon { display: grid; place-items: center; flex: 0 0 46px; height: 46px; background: #ebeeff; border-radius: 14px; color: #4055cc; font-size: 20px; font-weight: bold; }
+#login, dialog { padding: 28px; width: min(420px, 92vw); margin: auto; }
+h1 { font-size: 24px; margin-bottom: 22px; }
+input { display: block; width: 100%; padding: 10px; border: 1px solid #bdc8db; border-radius: 8px; margin-bottom: 20px; }
+#login button { width: 100%; }
+dialog::backdrop { background: #101e4059; }
+dialog form { justify-content: flex-end; }
+dialog p, #message, #targets > p { margin: 16px 0; color: #53617e; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  main { padding: 30px 0; }
+  article { padding: 16px 12px; gap: 10px; }
+  button { padding: 10px 15px; }
+  small, .network { font-size: 12px; }
+  .network { margin-bottom: 24px; }
+}

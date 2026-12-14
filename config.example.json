@@ -1,0 +1,49 @@
+{
+  "deviceName": "办公电脑 01",
+  "port": 17890,
+  "devices": [],
+  "tailscale": {
+    "executablePath": "C:\\Program Files\\Tailscale\\tailscale.exe",
+    "checkIntervalSeconds": 30,
+    "failureThreshold": 3,
+    "probeTimeoutSeconds": 5,
+    "networkRecoveryDelaySeconds": 120,
+    "restartCooldownSeconds": 300,
+    "managementIdleGraceSeconds": 120,
+    "internetChecks": [
+      "https://www.msftconnecttest.com/connecttest.txt",
+      "https://www.baidu.com/"
+    ],
+    "scheduledCheck": {
+      "enabled": true,
+      "intervalHours": 1,
+      "minute": 0,
+      "retryCount": 3,
+      "retryIntervalSeconds": 10,
+      "restartIfUnverified": true
+    }
+  },
+  "targets": [
+    {
+      "id": "sunlogin",
+      "name": "向日葵",
+      "enabled": false,
+      "mode": "service",
+      "serviceName": "",
+      "executablePath": "",
+      "restartDelaySeconds": 5
+    },
+    {
+      "id": "todesk",
+      "name": "ToDesk",
+      "enabled": false,
+      "mode": "service",
+      "serviceName": "",
+      "executablePath": "",
+      "restartDelaySeconds": 5
+    }
+  ],
+  "logging": {
+    "retentionDays": 30
+  }
+}

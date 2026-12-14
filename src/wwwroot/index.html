@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>重连 · 设备管理</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div class="bar">
+    <span class="logo" aria-hidden="true">↻</span><strong>重连</strong>
+    <span id="mode">设备管理</span>
+    <button id="logout" class="quiet" hidden>退出</button>
+  </div></header>
+  <main>
+    <form id="login" hidden>
+      <h1>连接设备</h1>
+      <label for="key">本机访问密钥</label>
+      <input id="key" type="password" required autocomplete="current-password">
+      <button>连接</button>
+    </form>
+    <section id="panel" hidden>
+      <div class="toolbar">
+        <div><label for="devices">当前设备</label>
+          <select id="devices" aria-label="切换设备"></select>
+        </div>
+        <button class="quiet" id="refresh">↻　刷新</button>
+      </div>
+      <div class="network">
+        <span id="health"></span><span id="updated"></span>
+      </div>
+      <h2>应用管理</h2>
+      <div id="targets"></div>
+    </section>
+    <p role="status" id="message"></p>
+    <button id="retry" hidden>重试连接</button>
+  </main>
+  <dialog id="confirm">
+    <h2 id="question"></h2>
+    <p id="detail"></p>
+    <form method="dialog">
+      <button class="quiet" value="cancel">取消</button>
+      <button id="submit" value="ok">确认</button>
+    </form>
+  </dialog>
+</body>
+</html>
