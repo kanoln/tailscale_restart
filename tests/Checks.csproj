@@ -8,5 +8,15 @@
   <ItemGroup>
     <Compile Include="../src/EventLogStore.cs" />
     <Compile Include="../src/Discovery.cs" />
+    <Compile Include="../src/Settings.cs" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(CheckInstaller)'=='true'">
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);CHECK_INSTALLER</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CheckInstaller)'=='true'">
+    <Compile Include="../installer/Deployment.cs" />
+    <EmbeddedResource Include="../config.example.json" LogicalName="defaults" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.3" />
   </ItemGroup>
 </Project>

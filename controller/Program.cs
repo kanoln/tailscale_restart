@@ -33,8 +33,18 @@ app.Use(async (context, next) =>
     context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     await next();
 });
+#if PORTABLE
+foreach (var path in new[] { "/", "/index.html", "/controller.js", "/controller.css", "/shared/logs.js", "/shared/logs.css" })
+{
+    var file = path == "/" ? "index.html" : Path.GetFileName(path);
+    var mime = Path.GetExtension(file) switch { ".js" => "text/javascript", ".css" => "text/css", _ => "text/html" };
+    app.MapGet(path, () => Results.Stream(typeof(Call).Assembly.GetManifestResourceStream(file)!, mime + "; charset=utf-8"));
+}
+if (!args.Contains("--no-open")) args = [..args, "--open"];
+#else
 app.UseDefaultFiles();
 app.UseStaticFiles();
+#endif
 app.MapPost("/call", async (Call call, CancellationToken token) =>
 {
     if (call.Port is < 1 or > 65535) return Results.BadRequest();

@@ -46,3 +46,36 @@ Check(result.GetProperty("urls").GetArrayLength() == 1 &&
 Check(!Discovery.IsAgentUrl("http://localhost:17890") &&
       !Discovery.IsAgentUrl("https://host.example.ts.net/other") &&
       !Discovery.IsAgentUrl("https://user@host.example.ts.net"), "Serve origin restrictions");
+
+#if CHECK_INSTALLER
+var defaults = Deployment.Defaults();
+defaults.Validate();
+Check(defaults.AllowServeManagement && defaults.AutoRecovery && defaults.Targets.Length == 0, "first install without apps");
+var oldConfig = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(defaults, Deployment.Json))!.AsObject();
+oldConfig.Remove("autoRecovery");
+Check(oldConfig.Deserialize<Settings>(Deployment.Json)!.AutoRecovery, "upgrade without autoRecovery field");
+const string serve = """
+{"TCP":{"9445":{"HTTPS":true}},"Web":{"pc.example.ts.net:9445":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:17890"}}}}}
+""";
+var expected = Deployment.Inspect(serve, 9445, 17890);
+Check(expected.Exclusive && expected.Url == "https://pc.example.ts.net:9445/", "reuse exact Serve root");
+Check(!Deployment.Inspect("null",9445,17890).Busy && !Deployment.Inspect(serve,9446,17890).Busy, "unused Serve port");
+Check(Deployment.Inspect(serve,9445,17891) is { Busy:true, Url:null, Exclusive:false }, "preserve occupied Serve port");
+var shared = serve.Replace("\"Handlers\":{", "\"Handlers\":{\"/other\":{},");
+Check(Deployment.Inspect(shared,9445,17890) is { Exclusive:false, Url:not null }, "preserve additional handlers");
+var funnel = serve.Replace("\"TCP\":", "\"AllowFunnel\":{\"pc.example.ts.net:9445\":true},\"TCP\":");
+Check(Deployment.Inspect(funnel,9445,17890).Url == null, "reject Funnel");
+var installation = Directory.CreateTempSubdirectory("reconnect-detection-");
+try
+{
+    var path = Path.Combine(installation.FullName,"AweSun.exe");
+    File.WriteAllBytes(path, []);
+    var current = new SystemService("AweSunService",path);
+    var legacy = new SystemService("SunloginService",path);
+    var detected = Deployment.Detect([current],[]).Single();
+    Check(detected.Enabled && detected.Mode == "both" && detected.ExecutablePath == path, "match desktop and service");
+    Check(!Deployment.Detect([current,legacy],[]).Single().Enabled, "ambiguous service requires manual selection");
+    Check(!Deployment.Detect([current],[detected with { Id = "custom" }]).Any(), "keep existing custom ID");
+}
+finally { installation.Delete(true); }
+#endif

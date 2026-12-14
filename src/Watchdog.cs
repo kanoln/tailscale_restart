@@ -11,7 +11,7 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
-        if (schedule.Enabled) nextCheck = schedule.Next(DateTime.Now.AddSeconds(-1));
+        if (schedule.Enabled && config.AutoRecovery) nextCheck = schedule.Next(DateTime.Now.AddSeconds(-1));
         while (!token.IsCancellationRequested)
         {
             try { await Tick(token); operations.LastCheck = DateTimeOffset.Now.ToString("O"); }
@@ -64,7 +64,7 @@ sealed class Watchdog(Settings config, Operations operations, Network network) :
         }
         operations.InternetState = "可用";
         if (offline && stableSince == null) operations.Log("外网探测恢复", "网络");
-        if (operations.MonitorOnly)
+        if (operations.MonitorOnly || !config.AutoRecovery)
         {
             offline = false;
             pending = false;

@@ -114,8 +114,8 @@ api.MapGet("/status", (HttpRequest request) => new
 {
     agent = "reconnect-v1", started, observedAt = DateTimeOffset.Now, system = Environment.OSVersion.VersionString,
     ops.InternetState, ops.LastCheck, ops.LastRecovery, ops.Recoveries,
-    autoRecovery = !demo && !monitor,
-    nextCheck = !demo && !monitor && config.Tailscale.ScheduledCheck.Enabled
+    autoRecovery = !demo && !monitor && config.AutoRecovery,
+    nextCheck = !demo && !monitor && config.AutoRecovery && config.Tailscale.ScheduledCheck.Enabled
         ? (DateTime?)config.Tailscale.ScheduledCheck.Next(DateTime.Now) : null,
     pairable = !demo && !monitor && Discovery.IsAgentUrl("https://" + request.Host.Value),
     keyless = key == null || !request.Headers.ContainsKey("Authorization"),
@@ -234,7 +234,7 @@ api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest r
     }
 });
 app.Lifetime.ApplicationStarted.Register(() =>
-    ops.Log(foreground ? "前台管理已启动 · Tailscale 自动恢复已开启。按 Ctrl+C 停止。" :
+    ops.Log(foreground ? $"前台管理已启动 · Tailscale 自动恢复已{(config.AutoRecovery ? "开启" : "关闭")}。按 Ctrl+C 停止。" :
         monitor ? "监控测试已启动" : "被控服务已启动", "系统"));
 app.Lifetime.ApplicationStopping.Register(() => ops.Log("被控端正在停止", "系统"));
 await app.RunAsync();

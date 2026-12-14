@@ -22,7 +22,7 @@ record NetworkSettings(string ExecutablePath, int CheckIntervalSeconds, int Fail
     int ManagementIdleGraceSeconds, string[] InternetChecks, Schedule ScheduledCheck);
 record LogSettings(int RetentionDays);
 record Settings(string DeviceName, int Port, Device[] Devices, NetworkSettings Tailscale,
-    Target[] Targets, LogSettings Logging, bool AllowServeManagement = false)
+    Target[] Targets, LogSettings Logging, bool AllowServeManagement = false, bool AutoRecovery = true)
 {
     public static void SaveName(string path, string name)
     {
@@ -50,7 +50,7 @@ record Settings(string DeviceName, int Port, Device[] Devices, NetworkSettings T
         return settings with { Targets = settings.Targets.Where(t => t.Enabled).ToArray() };
     }
 
-    void Validate()
+    public void Validate()
     {
         var network = Tailscale;
         var check = network?.ScheduledCheck;

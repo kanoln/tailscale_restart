@@ -29,6 +29,7 @@ bin/
 obj/
 publish/
 *.zip
+/output/
 *.exe
 *.dll
 *.apk

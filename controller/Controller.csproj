@@ -8,4 +8,13 @@
     <Compile Include="../src/Discovery.cs" />
     <Content Include="../src/wwwroot/shared/*" Link="wwwroot/shared/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(PortableController)' == 'true'">
+    <DefineConstants>$(DefineConstants);PORTABLE</DefineConstants>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PortableController)' == 'true'">
+    <EmbeddedResource Include="wwwroot/*;../src/wwwroot/shared/*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>
