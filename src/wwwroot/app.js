@@ -49,8 +49,9 @@ function setBusy(value) {
 function render(data) {
   byId('login').hidden = true;
   byId('panel').hidden = false;
-  byId('logout').hidden = data.demo || data.monitor;
-  byId('mode').textContent = data.demo ? '本地演示 · 模拟操作' : data.monitor ? '监控测试' : '设备管理';
+  byId('logout').hidden = data.demo || data.monitor || data.foreground;
+  byId('mode').textContent = data.demo ? '本地演示 · 模拟操作' : data.monitor ? '监控测试' :
+    data.foreground ? '前台管理' : '设备管理';
   const devices = byId('devices');
   devices.replaceChildren(new Option(data.deviceName, ''));
   for (const device of data.devices) devices.add(new Option(device.name, device.url));
@@ -108,7 +109,7 @@ async function refresh(message = '') {
   byId('retry').hidden = true;
   try {
     const data = await request('/api/status');
-    if (data.monitor || data.demo) {
+    if (data.monitor || data.demo || data.foreground) {
       sessionStorage.removeItem('access');
       key = '';
     } else if (key) {
@@ -116,7 +117,7 @@ async function refresh(message = '') {
     }
     byId('key').value = '';
     render(data);
-    monitorInterval = data.monitor ? data.refreshSeconds : null;
+    monitorInterval = data.monitor || data.foreground ? data.refreshSeconds : null;
     byId('message').textContent = message;
   } catch (error) {
     byId('panel').hidden = true;

@@ -57,7 +57,7 @@ sealed class Network(NetworkSettings settings)
     }
 
     // Only trust Serve's identity on the loopback listener and for this node's own HTTPS host.
-    public async Task<bool> CanMonitor(HttpRequest request)
+    public async Task<bool> CanAccess(HttpRequest request, bool requireServe)
     {
         var host = request.Host;
         var headers = request.Headers;
@@ -68,7 +68,7 @@ sealed class Network(NetworkSettings settings)
         if (headers.TryGetValue("Sec-Fetch-Site", out var site) && site != "same-origin" && site != "none")
             return false;
         if (local)
-            return host.Port == request.HttpContext.Connection.LocalPort &&
+            return !requireServe && host.Port == request.HttpContext.Connection.LocalPort &&
                 !headers.Keys.Any(h => h.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) ||
                     h.StartsWith("Tailscale-", StringComparison.OrdinalIgnoreCase) ||
                     h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase));
@@ -78,6 +78,7 @@ sealed class Network(NetworkSettings settings)
 
         try
         {
+            if (requireServe && !ServeProxy.IsTailscale(request.HttpContext.Connection)) return false;
             var json = await Run(request.HttpContext.RequestAborted, "status", "--json");
             if (string.IsNullOrWhiteSpace(json)) return false;
             using var document = JsonDocument.Parse(json);

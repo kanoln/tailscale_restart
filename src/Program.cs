@@ -4,9 +4,10 @@ using System.Text;
 
 var demo = args is ["--demo"];
 var monitor = args is ["--monitor"];
+var foreground = args is ["--foreground"];
 var root = AppContext.BaseDirectory;
 var source = File.Exists("src/Reconnect.csproj") ? Path.GetFullPath("src") : Directory.GetCurrentDirectory();
-var configPath = demo || monitor
+var configPath = demo || monitor || foreground
     ? Path.GetFullPath(Path.Combine(source, "..", demo ? "config.example.json" : "config.json"))
     : Path.Combine(root, "config.json");
 var config = Settings.Load(configPath);
@@ -29,7 +30,9 @@ if (demo)
                    new("todesk", "ToDesk", true, "service", "", "")]
     };
 }
-var key = demo || monitor ? null : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
+if (foreground && config.Targets.Any(t => t.Mode != "service"))
+    throw new InvalidDataException("前台管理仅支持 Windows 服务。请禁用桌面目标或使用 Install.ps1 部署计划任务。");
+var key = demo || monitor || foreground ? null : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
 if (key is { Length: < 32 }) throw new InvalidDataException("缺少本机访问密钥");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -37,8 +40,9 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = []
 });
 builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, config.Port));
+if (foreground) builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Services.AddWindowsService(options => options.ServiceName = "Reconnect");
-var ops = new Operations(config, demo) { MonitorOnly = monitor };
+var ops = new Operations(config, demo) { MonitorOnly = monitor, ShowConsole = foreground };
 if (!demo)
 {
     builder.Services.AddSingleton(config);
@@ -63,11 +67,13 @@ var api = app.MapGroup("/api");
 api.AddEndpointFilter(async (context, next) =>
 {
     var request = context.HttpContext.Request;
-    if (monitor)
+    if (monitor || foreground)
     {
         var network = context.HttpContext.RequestServices.GetRequiredService<Network>();
-        if (!await network.CanMonitor(request))
-            return Results.Json(new { message = "请从本机打开，或使用与被控机相同的 Tailscale 账号访问 Serve 地址。" }, statusCode: 403);
+        if (!await network.CanAccess(request, requireServe: foreground))
+            return Results.Json(new { message = foreground
+                ? "前台管理请用被控机同一 Tailscale 账号打开窗口中的 HTTPS 地址。"
+                : "请从本机打开，或使用与被控机相同的 Tailscale 账号访问 Serve 地址。" }, statusCode: 403);
     }
     else if (key != null)
     {
@@ -87,7 +93,7 @@ string TargetState(Target target)
 }
 api.MapGet("/status", () => new
 {
-    demo, monitor, deviceName = ops.DeviceName, config.Devices, health = ops.Health,
+    demo, monitor, foreground, deviceName = ops.DeviceName, config.Devices, health = ops.Health,
     refreshSeconds = config.Tailscale.CheckIntervalSeconds,
     targets = config.Targets.Select(t => new { t.Id, t.Name, t.Mode, state = TargetState(t) })
 });
@@ -145,6 +151,11 @@ api.MapPost("/targets/{targetId}/restart", async (string targetId, HttpRequest r
         ops.Gate.Release();
     }
 });
+if (foreground)
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+        ops.Log($"前台管理已启动 · {ops.DeviceName} · Tailscale 自动恢复已开启。按 Ctrl+C 停止。"));
+}
 await app.RunAsync();
 return 0;
 

@@ -10,6 +10,7 @@ sealed class Operations(Settings settings, bool demo)
     public volatile string Health = demo ? "演示模式" : "等待首次检查";
     public volatile string DeviceName = settings.DeviceName;
     public bool MonitorOnly { get; init; }
+    public bool ShowConsole { get; init; }
 
     // Callers hold Gate across each operation, including the final restart decision.
     public void MarkManaged() => lastManagement = DateTime.UtcNow;
@@ -24,6 +25,7 @@ sealed class Operations(Settings settings, bool demo)
             try
             {
                 var today = DateTime.Now;
+                if (ShowConsole) Console.WriteLine($"{today:HH:mm:ss} {message}");
                 var folder = Path.Combine(AppContext.BaseDirectory, "logs");
                 Directory.CreateDirectory(folder);
                 File.AppendAllText(Path.Combine(folder, $"{today:yyyy-MM-dd}.log"),
