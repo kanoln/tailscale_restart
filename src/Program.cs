@@ -29,8 +29,8 @@ if (demo)
                    new("todesk", "ToDesk", true, "service", "", "")]
     };
 }
-var key = demo ? "" : monitor ? Settings.MonitorKey() : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
-if (!demo && key.Length < 32) throw new InvalidDataException("缺少本机访问密钥");
+var key = demo || monitor ? null : File.ReadAllText(Path.Combine(root, "access.key")).Trim();
+if (key is { Length: < 32 }) throw new InvalidDataException("缺少本机访问密钥");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     ContentRootPath = demo || monitor ? source : root,
@@ -62,9 +62,16 @@ app.UseStaticFiles();
 var api = app.MapGroup("/api");
 api.AddEndpointFilter(async (context, next) =>
 {
-    if (!demo)
+    var request = context.HttpContext.Request;
+    if (monitor)
     {
-        var auth = context.HttpContext.Request.Headers.Authorization.ToString();
+        var network = context.HttpContext.RequestServices.GetRequiredService<Network>();
+        if (!await network.CanMonitor(request))
+            return Results.Json(new { message = "请从本机打开，或使用与被控机相同的 Tailscale 账号访问 Serve 地址。" }, statusCode: 403);
+    }
+    else if (key != null)
+    {
+        var auth = request.Headers.Authorization.ToString();
         if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + key)))
             return Results.Unauthorized();
     }

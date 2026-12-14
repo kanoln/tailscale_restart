@@ -56,6 +56,49 @@ sealed class Network(NetworkSettings settings)
         }
     }
 
+    // Only trust Serve's identity on the loopback listener and for this node's own HTTPS host.
+    public async Task<bool> CanMonitor(HttpRequest request)
+    {
+        var host = request.Host;
+        var headers = request.Headers;
+        var local = host.Host.Equals("127.0.0.1") || host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
+        var origin = (local ? "http://" : "https://") + host.Value;
+        if (headers.TryGetValue("Origin", out var from) && !origin.Equals(from.ToString(), StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (headers.TryGetValue("Sec-Fetch-Site", out var site) && site != "same-origin" && site != "none")
+            return false;
+        if (local)
+            return host.Port == request.HttpContext.Connection.LocalPort &&
+                !headers.Keys.Any(h => h.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) ||
+                    h.StartsWith("Tailscale-", StringComparison.OrdinalIgnoreCase) ||
+                    h.Equals("Forwarded", StringComparison.OrdinalIgnoreCase));
+
+        if (!headers.TryGetValue("Tailscale-User-Login", out var login) || login.Count != 1 ||
+            string.IsNullOrWhiteSpace(login[0])) return false;
+
+        try
+        {
+            var json = await Run(request.HttpContext.RequestAborted, "status", "--json");
+            if (string.IsNullOrWhiteSpace(json)) return false;
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            var self = root.GetProperty("Self");
+            var dns = self.GetProperty("DNSName").GetString()?.TrimEnd('.');
+            var userId = self.GetProperty("UserID").ToString();
+            if (root.GetProperty("BackendState").GetString() != "Running" || userId is "" or "0" ||
+                !host.Host.Equals(dns, StringComparison.OrdinalIgnoreCase) ||
+                (self.TryGetProperty("Tags", out var tags) && tags.ValueKind == JsonValueKind.Array && tags.GetArrayLength() > 0))
+                return false;
+            var owner = root.GetProperty("User").GetProperty(userId).GetProperty("LoginName").GetString();
+            return string.Equals(owner, login[0], StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or IOException)
+        {
+            return false;
+        }
+    }
+
     public async Task<Link> Probe(CancellationToken token)
     {
         using var service = new ServiceController("Tailscale");

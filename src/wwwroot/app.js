@@ -1,12 +1,13 @@
 const byId = id => document.getElementById(id);
-let key = sessionStorage.getItem('access') || '';
+let key = '';
 let busy = false;
 let pending = null;
 let refreshTimer;
 let monitorInterval;
 
 async function request(path, method = 'GET', body) {
-  const headers = { Authorization: 'Bearer ' + key };
+  const headers = {};
+  if (key) headers.Authorization = 'Bearer ' + key;
   if (method === 'POST') headers['X-Reconnect-Action'] = 'confirm';
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, {
@@ -15,6 +16,10 @@ async function request(path, method = 'GET', body) {
     signal: AbortSignal.timeout(method === 'POST' ? 125000 : 10000)
   });
   if (response.status === 401) {
+    if (!key && path === '/api/status' && sessionStorage.getItem('access')) {
+      key = sessionStorage.getItem('access');
+      return request(path);
+    }
     const attempted = Boolean(key);
     logout();
     throw Error(attempted ? '密钥无效，请重新输入。' : '');
@@ -44,7 +49,7 @@ function setBusy(value) {
 function render(data) {
   byId('login').hidden = true;
   byId('panel').hidden = false;
-  byId('logout').hidden = data.demo;
+  byId('logout').hidden = data.demo || data.monitor;
   byId('mode').textContent = data.demo ? '本地演示 · 模拟操作' : data.monitor ? '监控测试' : '设备管理';
   const devices = byId('devices');
   devices.replaceChildren(new Option(data.deviceName, ''));
@@ -103,14 +108,19 @@ async function refresh(message = '') {
   byId('retry').hidden = true;
   try {
     const data = await request('/api/status');
-    if (key && !data.demo) sessionStorage.setItem('access', key);
+    if (data.monitor || data.demo) {
+      sessionStorage.removeItem('access');
+      key = '';
+    } else if (key) {
+      sessionStorage.setItem('access', key);
+    }
     byId('key').value = '';
     render(data);
     monitorInterval = data.monitor ? data.refreshSeconds : null;
     byId('message').textContent = message;
   } catch (error) {
     byId('panel').hidden = true;
-    byId('message').textContent = byId('login').hidden ?
+    byId('message').textContent = error instanceof TypeError || error instanceof DOMException || error instanceof SyntaxError ?
       (message + ' 设备暂时不可达，请稍后刷新。') : error.message;
     byId('retry').hidden = !byId('login').hidden;
   } finally {

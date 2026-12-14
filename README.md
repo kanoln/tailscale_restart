@@ -14,7 +14,7 @@ dotnet run --project src -- --demo
 
 ## 用手机监控当前电脑
 
-电脑和手机登录同一个 Tailnet，在手机上打开 Tailscale 连接。测试时需要电脑保持开机并运行监控进程，电脑端已安装 .NET 10 SDK、Tailscale。
+电脑和手机使用同一个 Tailscale 用户账号登录，在手机上打开 Tailscale 连接。测试时需要电脑保持开机并运行监控进程，电脑端已安装 .NET 10 SDK、Tailscale。
 
 1. 在仓库根目录运行 `./Configure.ps1`，按提示填本机名称，按 `s` 搜索并选择向日葵或 ToDesk 服务，回车保存。已有正确的 `config.json` 可以跳过这一步。
 2. 在同一目录运行 `dotnet run --project src -- --monitor`，保持终端打开。这个模式读取本机真实状态，允许修改名称，关闭自动恢复和手动重启。管理页在前台按巡检间隔刷新。先在电脑上打开 [本机页面](http://127.0.0.1:17890/)。
@@ -25,8 +25,10 @@ tailscale serve --bg --https=9445 http://127.0.0.1:17890
 ```
 
 4. 手机浏览器打开上一步返回的完整 `https://…ts.net:9445/` 地址。可随时用 `tailscale serve status` 找回地址。手机上的 `127.0.0.1` 指向手机自己。
-5. 在电脑上打开 `%LOCALAPPDATA%\Reconnect\monitor.key`，把其中的测试密钥输入手机页面。密钥在该 Windows 用户首次开启监控测试时生成，和正式安装使用的密钥各自独立。可以关掉手机 Wi-Fi，保留 Tailscale 连接，用移动网络验证远程访问。
+5. 监控模式直接进入页面，旧版的 `monitor.key` 可以忽略。可以关掉手机 Wi-Fi，保留 Tailscale 连接，用移动网络验证远程访问。
 6. 测试结束先执行 `tailscale serve --https=9445 off` 关闭此入口，再在监控终端按 Ctrl+C。Serve 的 `--bg` 配置会保留，启动免登录的本地演示前务必先关闭指向该端口的转发。
+
+监控模式允许本机用户直接访问 `127.0.0.1` 或 `localhost` 并改名。远程访问使用本机 Serve 域名，后台将 Serve 转发的登录名与被控机当前 Tailscale 用户比对。同一 Tailnet 内的其他用户、带标签的设备、身份缺失或无法核实的请求会被拒绝。请保持后端仅监听回环地址，使用 Tailscale Serve 提供远程入口。[Serve 身份信息](https://tailscale.com/docs/features/tailscale-serve#identity-headers)
 
 如果网页打不开，先检查电脑本机页面，再核对返回的地址、手机 Tailscale 连接和组网访问规则。网页能打开但显示「暂未探通其他设备」时，检查的是电脑主动发出的 TSMP 探测，手机访问网页属于相反方向的 HTTPS 连接。
 
